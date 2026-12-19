@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    runs-on: boat
     timeout-minutes: 60
     env:
       BUMP: ${{ inputs.bump }}
@@ -49,6 +49,12 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: dev/e2e/package-lock.json
+
+      # dev/bin/setup packages the module with zip and reads it back with unzip.
+      - name: Install zip and unzip (boat's runner image may have neither)
+        run: |
+          { command -v zip && command -v unzip; } >/dev/null ||
+            { sudo apt-get update -qq && sudo apt-get install -y -qq zip unzip; }
 
       - name: Bump version, CHANGELOG and RELEASE_NOTES
         id: version
