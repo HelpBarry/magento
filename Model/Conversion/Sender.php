@@ -170,7 +170,8 @@ class Sender
 
     /**
      * The buyer's email joins their browsing, searches and quiz sessions to their customer profile.
-     * Every buyer, not only quiz takers; bluebarry never overwrites an email it already has.
+     * Every buyer, not only quiz takers; bluebarry never overwrites an email it already has. Sent with
+     * the website's API key: bluebarry takes a buyer's identity from the store only, never from a browser.
      *
      * @param \Magento\Sales\Api\Data\OrderInterface $order
      * @param array $visitor
@@ -183,16 +184,45 @@ class Sender
         if ($email === '') {
             return;
         }
-        $body = ['email' => $email, 'userId' => $visitor['user_id']];
+        try {
+            $apiKey = $this->apiKey((int) $order->getStoreId(), $tenantId);
+        } catch (\Exception $e) {
+            // Caught here: the conversion is delivered, and must not be sent again for this.
+            $this->logger->warning('bluebarry: buyer not identified, the API key cannot be read', [
+                'order_id' => $order->getEntityId(), 'error' => $e->getMessage(),
+            ]);
+            return;
+        }
+        if ($apiKey === null) {
+            return;
+        }
+        $body = ['email' => $email, 'userId' => $visitor['user_id'], 'source' => 'order'];
         if (!empty($visitor['session_id'])) {
             $body['sessionId'] = $visitor['session_id'];
         }
-        $response = $this->client->post('/data/identify', $body, $tenantId);
+        $response = $this->client->post('/data/identify', $body, $tenantId, $apiKey);
         if (!$response->isSuccess()) {
             $this->logger->warning('bluebarry: buyer not identified', [
                 'order_id' => $order->getEntityId(), 'status' => $response->getStatus(), 'error' => $response->getError(),
             ]);
         }
+    }
+
+    /**
+     * The API key of the order's website. Null without one, or when the store view reports to another
+     * company than the one the website's key belongs to.
+     *
+     * @param int $storeId
+     * @param string $tenantId
+     * @return string|null
+     */
+    private function apiKey(int $storeId, string $tenantId): ?string
+    {
+        $websiteId = $this->storeManager->getStore($storeId)->getWebsiteId();
+        if (strcasecmp($tenantId, (string) $this->config->getWebsiteTenantId($websiteId)) !== 0) {
+            return null;
+        }
+        return $this->config->getWebsiteApiKey($websiteId);
     }
 
     /**

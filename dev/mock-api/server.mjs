@@ -78,7 +78,10 @@ const conversionEvent = {
 const identify = {
   disallowUnknown: false,
   required: ['email', 'userId'],
-  fields: { email: types.requiredEmail, sessionId: types.nullableGuid, userId: types.guid },
+  fields: {
+    email: types.requiredEmail, sessionId: types.nullableGuid, userId: types.guid,
+    source: (v) => v === null || ['account', 'order', 'checkout'].includes(v),
+  },
 };
 
 function validateObject(obj, schema, path, errors) {
@@ -246,7 +249,7 @@ function couponForOffer(body) {
 
 const routes = {
   '/data/conversionevents': { schema: conversionEvent, ok: (n) => [201, { id: `mock-${n}` }] },
-  '/data/identify': { schema: identify, ok: () => [204, null] },
+  '/data/identify': { schema: identify, auth: 'apiKey', ok: () => [204, null] },
   // Like DataApi, a key from another company than the module's Tenant ID registers nothing.
   '/data/magento/ping': {
     schema: magentoPing, auth: 'apiKey',

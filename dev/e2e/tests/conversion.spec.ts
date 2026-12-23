@@ -15,6 +15,21 @@ import {
   stubAdvisor,
 } from './helpers';
 
+test.beforeAll(() => {
+  // The buyer is identified with the website's API key.
+  magento('config:set', 'bluebarry_module/general/api_key', 'test-api-key');
+  magento('cache:flush');
+});
+
+test.afterAll(() => {
+  sql("DELETE FROM core_config_data WHERE path = 'bluebarry_module/general/api_key'");
+  // What these orders queued for the catalog and order sync, which the key switches on.
+  sql('DELETE FROM bluebarry_product_sync');
+  sql('DELETE FROM bluebarry_order_sync');
+  sql('DELETE FROM bluebarry_checkout');
+  magento('cache:flush');
+});
+
 test.beforeEach(async () => {
   // Leftovers from an earlier failed run must not be attributed to this test. A consumer that can't
   // start at all is reported by the tests themselves, not here.
@@ -151,7 +166,8 @@ test('simple product: checkout after quiz sends a valid conversion and identify 
 
   expect(identify, 'identify request sent').toBeDefined();
   expect(identify!.contractErrors).toEqual([]);
-  expect(identify!.body).toEqual({ email, sessionId: ids.sessionId, userId: ids.userId });
+  expect(identify!.responseStatus).toBe(204);
+  expect(identify!.body).toEqual({ email, sessionId: ids.sessionId, userId: ids.userId, source: 'order' });
 });
 
 test('search-only shopper: the order is recorded with the visitor id alone (#13)', async ({ page }) => {
@@ -172,7 +188,8 @@ test('search-only shopper: the order is recorded with the visitor id alone (#13)
   expect(conversion!.body.sessionId).toBeUndefined();
   expect(conversion!.body.advisorId).toBeUndefined();
   const identify = requests.find((r) => r.path.toLowerCase() === '/data/identify');
-  expect(identify!.body).toEqual({ email, userId: uid });
+  expect(identify!.responseStatus).toBe(204);
+  expect(identify!.body).toEqual({ email, userId: uid, source: 'order' });
 });
 
 // Composite products must be reported as the line the shopper bought: once, at the price paid (#20),

@@ -30,8 +30,42 @@ class SenderTest extends TestCase
         $this->sender($visitors, [201, 204], 'buyer@example.com')->send(7);
 
         $this->assertSame(['/data/conversionevents', '/data/identify'], array_column($this->calls, 'path'));
-        $this->assertSame(['email' => 'buyer@example.com', 'userId' => self::USER], $this->calls[1]['body']);
+        $this->assertSame(['email' => 'buyer@example.com', 'userId' => self::USER, 'source' => 'order'], $this->calls[1]['body']);
+        $this->assertSame([null, 'website-key'], array_column($this->calls, 'apiKey'));
         $this->assertSame('shop.example', $this->calls[0]['body']['commerceStoreKey']);
+    }
+
+    /**
+     * @dataProvider websitesWithoutAUsableKey
+     */
+    public function testWithoutAUsableKeyOnlyTheConversionIsSent(string $websiteTenant, ?string $apiKey, bool $unreadable): void
+    {
+        $visitors = $this->createMock(OrderVisitor::class);
+        $visitors->method('get')->willReturn($this->row());
+        $visitors->expects($this->once())->method('markSent')->with(7);
+        $visitors->expects($this->never())->method('scheduleRetry');
+
+        $config = $this->createStub(Config::class);
+        $config->method('getTenantId')->willReturn('tenant');
+        $config->method('getWebsiteTenantId')->willReturn($websiteTenant);
+        if ($unreadable) {
+            $config->method('getWebsiteApiKey')->willThrowException(new \RuntimeException('Not decryptable'));
+        } else {
+            $config->method('getWebsiteApiKey')->willReturn($apiKey);
+        }
+
+        $this->sender($visitors, [201, 204], 'buyer@example.com', config: $config)->send(7);
+
+        $this->assertSame(['/data/conversionevents'], array_column($this->calls, 'path'));
+    }
+
+    public static function websitesWithoutAUsableKey(): array
+    {
+        return [
+            'no key' => ['tenant', null, false],
+            'a key of another company than the store view\'s' => ['other-tenant', 'website-key', false],
+            'a key that cannot be decrypted' => ['tenant', null, true],
+        ];
     }
 
     public function testNoAnswerIsRetriedWithGrowingDelay(): void
@@ -93,7 +127,7 @@ class SenderTest extends TestCase
             'experiments' => null, 'status' => $status, 'attempts' => $attempts];
     }
 
-    private function sender(OrderVisitor $visitors, array $statuses, string $email = '', bool $storeGone = false): Sender
+    private function sender(OrderVisitor $visitors, array $statuses, string $email = '', bool $storeGone = false, ?Config $config = null): Sender
     {
         $order = $this->createStub(Order::class);
         $order->method('getStoreId')->willReturn(1);
@@ -103,11 +137,16 @@ class SenderTest extends TestCase
         $orders = $this->createStub(OrderRepositoryInterface::class);
         $orders->method('get')->willReturn($order);
 
-        $config = $this->createStub(Config::class);
-        $config->method('getTenantId')->willReturn('tenant');
+        if ($config === null) {
+            $config = $this->createStub(Config::class);
+            $config->method('getTenantId')->willReturn('tenant');
+            $config->method('getWebsiteTenantId')->willReturnMap([[3, 'Tenant']]);
+            $config->method('getWebsiteApiKey')->willReturnMap([[3, 'website-key']]);
+        }
 
         $store = $this->createStub(Store::class);
         $store->method('getBaseUrl')->willReturn('https://Shop.example/');
+        $store->method('getWebsiteId')->willReturn(3);
         $storeManager = $this->createStub(StoreManagerInterface::class);
         if ($storeGone) {
             $storeManager->method('getStore')->willThrowException(new \Magento\Framework\Exception\NoSuchEntityException(__('The store that was requested wasn\'t found.')));
@@ -116,8 +155,8 @@ class SenderTest extends TestCase
         }
 
         $client = $this->createStub(Client::class);
-        $client->method('post')->willReturnCallback(function ($path, $body) use (&$statuses) {
-            $this->calls[] = ['path' => $path, 'body' => $body];
+        $client->method('post')->willReturnCallback(function ($path, $body, $tenantId, $apiKey = null) use (&$statuses) {
+            $this->calls[] = ['path' => $path, 'body' => $body, 'apiKey' => $apiKey];
             return new Response((int) array_shift($statuses), '');
         });
 
