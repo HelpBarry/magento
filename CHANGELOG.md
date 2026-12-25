@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 ### Fixed
-- Buyers are linked to their earlier browsing, searches and quizzes again. bluebarry only accepts this link with the website's API key since December 23, 2026, and earlier versions of the module don't send the key with it. A website without an API key still records its orders, but doesn't link its buyers.
+- Buyers are linked to their earlier browsing, searches and quizzes again. The module now sends the website's API key with this link, which bluebarry asks for since December 23, 2026. A website without an API key still records its orders, but doesn't link its buyers.
 
 ## [2.1.2] - 2026-11-02
 ### Fixed
