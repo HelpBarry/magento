@@ -2,15 +2,15 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { addToCart, adminToken, collectCspViolations, magento, MOCK_API, mockApi, sql, stubAdvisor, THEME } from './helpers';
 
-// The bluebarry elements on the store's pages (magento-internal#9): the product check button, product
-// chat and recommendation blocks, switched on in Studio and printed from the settings the website
+// The bluebarry elements on the store's pages (magento-internal#9): the product check button (on each
+// product with a product check quiz), product chat and recommendation blocks (switched on in Studio), printed from the settings the website
 // keeps, and the same elements as widgets. Only what the page's address decides is printed, so a page
 // from the full page cache is right for every shopper: the cart comes from the shopper's own cart data.
 
 const KEY = 'test-api-key';
 const productId = (sku: string) => sql(`SELECT entity_id FROM catalog_product_entity WHERE sku = '${sku}'`);
 
-async function setStorefront(settings: { placements?: object; productChecks?: Record<string, string> }) {
+async function setStorefront(settings: { placements?: object; productChecks?: Record<string, string>; productCheckButtons?: Record<string, object> }) {
   await fetch(`${MOCK_API}/__storefront`, { method: 'PUT', body: JSON.stringify({ search: null, ...settings }) });
 }
 
@@ -60,7 +60,7 @@ test.describe('placements from Studio', () => {
     magento('cache:flush');
   });
 
-  test('nothing shows until Studio switches it on', async ({ page, request }) => {
+  test('nothing shows until Studio switches it on, or a quiz is assigned', async ({ page, request }) => {
     await setStorefront({});
     await refresh(request);
     await stubAdvisor(page, null, { visitor: false });
@@ -74,7 +74,6 @@ test.describe('placements from Studio', () => {
     const violations = await collectCspViolations(page);
     await setStorefront({
       placements: {
-        productCheck: { enabled: true, buttonText: 'Is this my size?' },
         productChat: { enabled: true },
         productRecommendations: { enabled: true, recommendationId: productBlock.toUpperCase() },
         // Off, and one bluebarry does not know: neither is printed.
@@ -83,6 +82,8 @@ test.describe('placements from Studio', () => {
       },
       // The quiz is assigned to the product as bluebarry groups it: the configurable product, not its variants.
       productChecks: { [configurable]: quiz },
+      // Its button, set on the quiz: no store switch.
+      productCheckButtons: { [quiz]: { text: 'Is this my size?', backgroundColor: '#0a7f3f', cornerRadius: 40 } },
     });
     await refresh(request);
     await stubAdvisor(page, null, { visitor: false });
@@ -92,6 +93,8 @@ test.describe('placements from Studio', () => {
     const button = page.locator('.bluebarry-product-check__btn');
     await expect(button).toHaveText('Is this my size?');
     await expect(button).toHaveAttribute('href', `#bluebarry:${quiz}/${variants[0]}`);
+    await expect(button).toHaveCSS('background-color', 'rgb(10, 127, 63)');
+    await expect(button).toHaveCSS('border-top-left-radius', '40px');
     await expect(page.locator('[data-bluebarry-product-chat-embed]')).toHaveCount(1);
     const recommendations = page.locator('[data-bluebarry-recommendations]');
     await expect(recommendations).toHaveAttribute('data-bluebarry-recommendations', productBlock);
@@ -117,7 +120,6 @@ test.describe('placements from Studio', () => {
     const violations = await collectCspViolations(page);
     await setStorefront({
       placements: {
-        productCheck: { enabled: true },
         productChat: { enabled: true },
         productRecommendations: { enabled: true, recommendationId: productBlock },
       },
@@ -214,19 +216,20 @@ test.describe('placements from Studio', () => {
   });
 
   test('a quiz taken off a product takes its button off the page', async ({ page, request }) => {
-    await setStorefront({ placements: { productCheck: { enabled: true } }, productChecks: { [simple]: quiz } });
+    await setStorefront({ productChecks: { [simple]: quiz } });
     await refresh(request);
     await stubAdvisor(page, null, { visitor: false });
 
     await page.goto('/bb-simple.html');
-    // Without a text from Studio the button says the default.
+    // Without a button of its quiz's own, the default text and look.
     await expect(page.locator('.bluebarry-product-check__btn')).toHaveText('Is this right for me?');
+    await expect(page.locator('.bluebarry-product-check__btn')).toHaveCSS('background-color', 'rgb(18, 18, 18)');
     await expect(page.locator('.bluebarry-product-check__btn')).toHaveAttribute('href', `#bluebarry:${quiz}/${simple}`);
     await page.goto('/bb-configurable.html');
     await expect(page.locator('#product-addtocart-button')).toBeVisible();
     await expect(page.locator('.bluebarry-product-check')).toHaveCount(0);
 
-    await setStorefront({ placements: { productCheck: { enabled: true } }, productChecks: {} });
+    await setStorefront({ productChecks: {} });
     await refresh(request);
     await page.goto('/bb-simple.html');
     await expect(page.locator('#product-addtocart-button')).toBeVisible();

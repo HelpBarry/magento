@@ -3,6 +3,8 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+### Changed
+- The product check button shows on every product with a product check quiz, without a switch under Integrations > Magento > On your store. Its text, colours, corner radius and width are set per quiz on the quiz's Launch tab in bluebarry, so two quizzes (an iPhone and an iPad one, say) each have their own. The look is a stylesheet rather than inline style, so your theme's CSS for `body .bluebarry-product-check a.bluebarry-product-check__btn` wins over it. The Product check widget's own text still wins over the quiz's. A page shows one button: with the widget in a product's description, the button shows there instead of under the add to cart button.
 
 ## [2.1.2] - 2026-11-02
 ### Fixed

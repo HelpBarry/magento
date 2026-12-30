@@ -16,7 +16,7 @@ use Magento\Store\Model\StoreManagerInterface;
 /**
  * What each website shows from bluebarry, chosen in Studio: search (the search box's configuration
  * and whether bluebarry's results replace the catalog search results page), the elements on product
- * and cart pages (Block\Placement), and which products have a product check quiz.
+ * and cart pages (Block\Placement), which products have a product check quiz, and each quiz's button.
  *
  * Kept here, read from bluebarry with the website's API key every hour and whenever bluebarry
  * asks (Controller\Command\Index, "settings.refresh"), so a shopper's page never waits for bluebarry.
@@ -32,8 +32,11 @@ class Storefront
      */
     public const CHECKS_FLAG = 'bluebarry_product_checks';
 
-    /** The elements Studio can switch on. */
-    private const PLACEMENTS = ['productCheck', 'productChat', 'productRecommendations', 'cartRecommendations'];
+    /**
+     * The elements Studio can switch on. The product check button has no switch: it shows on every
+     * product with a product check quiz, as that quiz sets it up (productCheckButton()).
+     */
+    private const PLACEMENTS = ['productChat', 'productRecommendations', 'cartRecommendations'];
 
     /** The cache tag of every page that prints the settings (Block\Advisor), per website: cacheTag(). */
     public const CACHE_TAG = 'bluebarry_storefront';
@@ -124,8 +127,8 @@ class Storefront
     }
 
     /**
-     * An element Studio switched on for a website, or null while it is off: productCheck (with
-     * buttonText), productChat, productRecommendations and cartRecommendations (with recommendationId).
+     * An element Studio switched on for a website, or null while it is off: productChat,
+     * productRecommendations and cartRecommendations (with recommendationId).
      * Only for the Tenant ID the settings were read for.
      *
      * @param int|string $websiteId
@@ -166,6 +169,25 @@ class Storefront
         }
         $quiz = $checks['products'][$productId] ?? null;
         return is_string($quiz) ? $quiz : null;
+    }
+
+    /**
+     * The text and look a product check quiz set for its button, or an empty array for the defaults.
+     * Only for the Tenant ID the settings were read for.
+     *
+     * @param int|string $websiteId
+     * @param string $tenantId the store view's
+     * @param string $quizId
+     * @return array{text?: string, backgroundColor?: string, textColor?: string, cornerRadius?: int, fullWidth?: bool}
+     */
+    public function productCheckButton($websiteId, string $tenantId, string $quizId): array
+    {
+        $settings = $this->cached()[(int) $websiteId] ?? null;
+        if (!$settings || strtolower((string) ($settings['tenantId'] ?? '')) !== strtolower($tenantId)) {
+            return [];
+        }
+        $button = $settings['buttons'][strtolower($quizId)] ?? null;
+        return is_array($button) ? $button : [];
     }
 
     /**
@@ -228,6 +250,11 @@ class Storefront
         if ($placements) {
             $settings['placements'] = $placements;
         }
+        // One per quiz, so few: kept with what every page reads, and a change purges the pages.
+        $buttons = self::productCheckButtons($answer['productCheckButtons'] ?? null);
+        if ($buttons) {
+            $settings['buttons'] = $buttons;
+        }
         $checks = self::productChecks($answer['productChecks'] ?? null);
         if ($checks) {
             // The pages know the checks by this: they change with any product's quiz.
@@ -252,16 +279,48 @@ class Storefront
             if (!is_array($placement) || ($placement['enabled'] ?? null) !== true) {
                 continue;
             }
-            if ($name === 'productCheck') {
-                $text = is_string($placement['buttonText'] ?? null) ? trim($placement['buttonText']) : '';
-                $placements[$name] = $text === '' ? [] : ['buttonText' => function_exists('mb_substr') ? mb_substr($text, 0, 60) : substr($text, 0, 60)];
-            } elseif ($name === 'productChat') {
+            if ($name === 'productChat') {
                 $placements[$name] = [];
             } elseif (Visitor::isUuid($placement['recommendationId'] ?? null)) {
                 $placements[$name] = ['recommendationId' => strtolower($placement['recommendationId'])];
             }
         }
         return $placements;
+    }
+
+    /**
+     * Quiz id => the fields of its button it set, each checked, as the look goes into a stylesheet.
+     *
+     * @param mixed $answer
+     * @return array<string, array>
+     */
+    private static function productCheckButtons($answer): array
+    {
+        $buttons = [];
+        foreach (is_array($answer) ? $answer : [] as $quiz => $button) {
+            if (!Visitor::isUuid((string) $quiz) || !is_array($button)) {
+                continue;
+            }
+            $kept = [];
+            $text = is_string($button['text'] ?? null) ? trim($button['text']) : '';
+            if ($text !== '') {
+                $kept['text'] = function_exists('mb_substr') ? mb_substr($text, 0, 60) : substr($text, 0, 60);
+            }
+            foreach (['backgroundColor', 'textColor'] as $color) {
+                if (is_string($button[$color] ?? null) && preg_match('/^#[0-9a-f]{6}$/i', $button[$color])) {
+                    $kept[$color] = strtolower($button[$color]);
+                }
+            }
+            if (is_int($button['cornerRadius'] ?? null)) {
+                $kept['cornerRadius'] = min(40, max(0, $button['cornerRadius']));
+            }
+            if (($button['fullWidth'] ?? null) === true) {
+                $kept['fullWidth'] = true;
+            }
+            $buttons[strtolower((string) $quiz)] = $kept;
+        }
+        ksort($buttons, SORT_STRING);
+        return $buttons;
     }
 
     /**

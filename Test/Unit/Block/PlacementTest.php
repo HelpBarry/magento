@@ -3,6 +3,7 @@
 namespace Bluebarry\Bluebarry\Test\Unit\Block;
 
 use Bluebarry\Bluebarry\Block\Placement;
+use Bluebarry\Bluebarry\Block\Widget\ProductCheck;
 use Bluebarry\Bluebarry\Model\Catalog\PageProduct;
 use Bluebarry\Bluebarry\Model\Config;
 use Bluebarry\Bluebarry\Model\Storefront;
@@ -29,6 +30,11 @@ class PlacementTest extends TestCase
     private array $placements = [];
     /** @var array<string, string> product => quiz */
     private array $checks = ['16' => self::QUIZ];
+    /** @var array<string, array> quiz => its button */
+    private array $buttons = [];
+    private string $description = '';
+    /** @var array<string, mixed> what this page's blocks registered */
+    private array $registered = [];
 
     public function testOnAProductPageABlockRecommendsFromTheProduct_LedByTheVariantThePageOpensWith(): void
     {
@@ -80,13 +86,47 @@ class PlacementTest extends TestCase
         $this->assertNull($this->placement()->getRecommendationAttributes(self::BLOCK));
     }
 
-    public function testTheProductCheckButtonOpensTheQuizOfTheProductAsBluebarryGroupsIt(): void
+    public function testTheProductCheckButtonOpensTheQuizOfTheProductAsBluebarryGroupsIt_WithItsQuizsTextAndLook(): void
     {
-        $this->placements = ['productCheck' => ['buttonText' => 'Is this my size?']];
+        $this->buttons = [self::QUIZ => ['text' => 'Is this my size?', 'backgroundColor' => '#0a7f3f', 'cornerRadius' => 40, 'fullWidth' => true]];
 
-        $this->assertSame(['href' => '#bluebarry:' . self::QUIZ . '/17', 'text' => 'Is this my size?'], $this->placement()->getProductCheck());
-        // The widget's own text wins over Studio's.
+        $check = $this->placement()->getProductCheck();
+        $this->assertSame('#bluebarry:' . self::QUIZ . '/17', $check['href']);
+        $this->assertSame('Is this my size?', $check['text']);
+        $this->assertStringContainsString('border-radius:40px;background-color:#0a7f3f;color:#ffffff;width:100%;}', $check['css']);
+        // On another page, the widget's own text wins over the quiz's.
+        $this->registered = [];
         $this->assertSame('Fits me?', $this->placement()->getProductCheck(' Fits me? ')['text']);
+    }
+
+    public function testAQuizWithoutItsOwnButtonGetsTheDefaultLook(): void
+    {
+        $check = $this->placement()->getProductCheck();
+
+        $this->assertSame(Placement::DEFAULT_TEXT, $check['text']);
+        $this->assertStringContainsString('border-radius:4px;background-color:#121212;color:#ffffff;}', $check['css']);
+    }
+
+    public function testOneProductCheckButtonPerPage_TheWidgetAfterTheLayoutBlockPrintsNone(): void
+    {
+        $this->assertNotNull($this->placement()->getProductCheck());
+        $this->assertNull($this->placement([], ProductCheck::class)->getProductCheck());
+    }
+
+    public function testTheLayoutBlockLeavesTheButtonToTheWidgetInTheProductsDescription(): void
+    {
+        $this->description = '<p>{{widget type="Bluebarry\\\\Bluebarry\\\\Block\\\\Widget\\\\ProductCheck" text="Fits?"}}</p>';
+
+        $this->assertNull($this->placement()->getProductCheck());
+        // A render of the description that is thrown away (structured data) leaves the visible one its button.
+        $this->assertNotNull($this->placement([], ProductCheck::class)->getProductCheck('Fits?'));
+        $this->assertSame('Fits?', $this->placement([], ProductCheck::class)->getProductCheck('Fits?')['text']);
+    }
+
+    public function testAWidgetsButtonKeepsTheLayoutBlockFromAddingASecond(): void
+    {
+        $this->assertNotNull($this->placement([], ProductCheck::class)->getProductCheck());
+        $this->assertNull($this->placement()->getProductCheck());
     }
 
     public function testTheVariantsToFollowAreTheOnesBluebarryHasForTheProduct(): void
@@ -108,7 +148,7 @@ class PlacementTest extends TestCase
         $this->assertSame([], $this->placement()->getPickableVariants());
     }
 
-    private function placement(array $data = []): Placement
+    private function placement(array $data = [], string $class = Placement::class): Placement
     {
         $store = $this->createStub(Store::class);
         $store->method('getId')->willReturn(1);
@@ -120,8 +160,12 @@ class PlacementTest extends TestCase
 
         $product = $this->createStub(Product::class);
         $product->method('getId')->willReturn(16);
+        $product->method('getData')->willReturnCallback(fn ($key) => $key === 'description' ? $this->description : null);
         $registry = $this->createStub(Registry::class);
-        $registry->method('registry')->willReturnCallback(fn ($key) => $key === 'current_product' && $this->onProductPage ? $product : null);
+        $registry->method('registry')->willReturnCallback(fn ($key) => $key === 'current_product'
+            ? ($this->onProductPage ? $product : null)
+            : $this->registered[$key] ?? null);
+        $registry->method('register')->willReturnCallback(function ($key, $value) { $this->registered[$key] = $value; });
 
         $pageProduct = $this->createStub(PageProduct::class);
         $pageProduct->method('references')->willReturnCallback(fn () => $this->references);
@@ -131,9 +175,10 @@ class PlacementTest extends TestCase
         $storefront = $this->createStub(Storefront::class);
         $storefront->method('placement')->willReturnCallback(fn ($website, $tenant, $name) => $this->placements[$name] ?? null);
         $storefront->method('productCheck')->willReturnCallback(fn ($website, $tenant, $productId) => $this->checks[$productId] ?? null);
+        $storefront->method('productCheckButton')->willReturnCallback(fn ($website, $tenant, $quiz) => $this->buttons[$quiz] ?? []);
         $config = $this->createStub(Config::class);
         $config->method('getTenantId')->willReturnCallback(fn () => $this->tenant);
 
-        return new Placement($context, $storefront, $pageProduct, $config, $registry, $this->createStub(CspNonceProvider::class), $data);
+        return new $class($context, $storefront, $pageProduct, $config, $registry, $this->createStub(CspNonceProvider::class), $data);
     }
 }

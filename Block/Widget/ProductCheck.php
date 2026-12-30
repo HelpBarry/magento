@@ -14,4 +14,12 @@ class ProductCheck extends Placement implements BlockInterface
      * @var string
      */
     protected $_template = 'Bluebarry_Bluebarry::placement/product-check.phtml';
+
+    /**
+     * @inheritdoc
+     */
+    protected function isProductCheckWidget(): bool
+    {
+        return true;
+    }
 }

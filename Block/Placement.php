@@ -15,7 +15,8 @@ use Magento\Framework\View\Element\Template\Context;
 /**
  * The bluebarry elements on the store's pages: the product check button, product chat and
  * recommendation blocks. What shows where is switched on in bluebarry (Integrations > Magento > On
- * your store); the module keeps that (Model\Storefront) and prints each element from a layout block,
+ * your store), and the product check button on each product check quiz's Launch tab; the module keeps
+ * that (Model\Storefront) and prints each element from a layout block,
  * so a shopper's page never waits for bluebarry. The markup is the same the Shopify theme blocks
  * print, so the SDK picks it up unchanged. Widgets (Block\Widget) put the same elements anywhere else.
  *
@@ -27,6 +28,10 @@ class Placement extends Template
 {
     /** The button's text when neither Studio nor the widget sets one: translated per store view (i18n). */
     public const DEFAULT_TEXT = 'Is this right for me?';
+
+    /** Registry keys: the layout block, or a widget, printed the product check button on this page. */
+    private const PRODUCT_CHECK_BY_LAYOUT = 'bluebarry_product_check_by_layout';
+    private const PRODUCT_CHECK_BY_WIDGET = 'bluebarry_product_check_by_widget';
 
     /**
      * @var Storefront
@@ -92,18 +97,26 @@ class Placement extends Template
     }
 
     /**
-     * The product check button of the product this page is for: where it leads and what it says, or
-     * null for a product without a product check quiz. The link opens the quiz for the variant the
-     * page opens with; the page's script follows the one the shopper picks (getPickableVariants()).
+     * The product check button of the product this page is for: where it leads, what it says and its
+     * stylesheet, or null for a product without a product check quiz. The link opens the quiz for the
+     * variant the page opens with; the page's script follows the one the shopper picks
+     * (getPickableVariants()). The look its quiz set is a stylesheet rather than inline style, so the
+     * theme's CSS for `body .bluebarry-product-check a.bluebarry-product-check__btn` wins, as on CCV Shop.
+     * One button per page: the layout block and a widget each keep the other from adding a second, and
+     * the layout block leaves it to the Product check widget in the product's own content. A widget
+     * never stops another, since a render of the description can be thrown away (structured data).
      *
-     * @param string $text the button's own text; empty for the one set in Studio, then the default
-     * @return array{href: string, text: string}|null
+     * @param string $text the button's own text; empty for the one its quiz set, then the default
+     * @return array{href: string, text: string, css: string}|null
      */
     public function getProductCheck(string $text = ''): ?array
     {
         $product = $this->product();
         $tenantId = $this->tenantId();
-        if ($product === null || $tenantId === null) {
+        $widget = $this->isProductCheckWidget();
+        if ($product === null || $tenantId === null
+            || $this->registry->registry($widget ? self::PRODUCT_CHECK_BY_LAYOUT : self::PRODUCT_CHECK_BY_WIDGET)
+            || (!$widget && self::placesProductCheckWidget($product))) {
             return null;
         }
         $reference = $this->pageProduct->defaultReference($product);
@@ -116,11 +129,26 @@ class Placement extends Template
         if ($quiz === null) {
             return null;
         }
+        $button = $this->storefront->productCheckButton($this->websiteId(), $tenantId, $quiz);
         $text = trim($text);
         if ($text === '') {
-            $text = (string) ($this->getPlacement('productCheck')['buttonText'] ?? '');
+            $text = (string) ($button['text'] ?? '');
         }
-        return ['href' => '#bluebarry:' . $quiz . '/' . $reference, 'text' => $text !== '' ? $text : (string) __(self::DEFAULT_TEXT)];
+        $selector = '.bluebarry-product-check a.bluebarry-product-check__btn';
+        $css = ':where(.bluebarry-product-check){margin:12px 0}'
+            . $selector . ',' . $selector . ':where(:hover,:focus,:visited,:active){'
+            . 'display:inline-block;box-sizing:border-box;padding:12px 24px;font-family:inherit;font-size:16px;font-weight:600;'
+            . 'line-height:1.3;text-align:center;text-decoration:none;cursor:pointer;border:none;'
+            . 'border-radius:' . (int) ($button['cornerRadius'] ?? 4) . 'px;'
+            . 'background-color:' . ($button['backgroundColor'] ?? '#121212') . ';'
+            . 'color:' . ($button['textColor'] ?? '#ffffff') . ';'
+            . (!empty($button['fullWidth']) ? 'width:100%;' : '') . '}';
+        $this->registry->register($widget ? self::PRODUCT_CHECK_BY_WIDGET : self::PRODUCT_CHECK_BY_LAYOUT, true, true);
+        return [
+            'href' => '#bluebarry:' . $quiz . '/' . $reference,
+            'text' => $text !== '' ? $text : (string) __(self::DEFAULT_TEXT),
+            'css' => $css,
+        ];
     }
 
     /**
@@ -208,6 +236,29 @@ class Placement extends Template
     public function getNonce(): string
     {
         return $this->cspNonceProvider->generateNonce();
+    }
+
+    /**
+     * Whether this block is a Product check widget rather than the layout block. The widget overrides it.
+     *
+     * @return bool
+     */
+    protected function isProductCheckWidget(): bool
+    {
+        return false;
+    }
+
+    /**
+     * Whether the product's description or short description places the Product check widget itself.
+     *
+     * @param Product $product
+     * @return bool
+     */
+    private static function placesProductCheckWidget(Product $product): bool
+    {
+        $content = (string) $product->getData('description') . (string) $product->getData('short_description');
+        // The editor may store the type's backslashes escaped.
+        return (bool) preg_match('/type="[^"]*Widget\\\\+ProductCheck"/', $content);
     }
 
     /**

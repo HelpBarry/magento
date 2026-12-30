@@ -1,15 +1,12 @@
 <?xml version="1.0"?>
 <page xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:framework:View/Layout/etc/page_configuration.xsd">
     <body>
-        <!-- What Studio switched on for product pages (Block\Placement): each prints nothing while off.
+        <!-- What Studio switched on for product pages (Block\Placement): each prints nothing while off,
+             and the product check button nothing for a product without a product check quiz.
              Under the add to cart form; Hyvä's place for them is in hyva_catalog_product_view.xml. -->
         <referenceContainer name="product.info.main">
             <block class="Bluebarry\Bluebarry\Block\Placement" name="bluebarry.product.check" after="product.info"
-                   template="Bluebarry_Bluebarry::placement/product-check.phtml">
-                <arguments>
-                    <argument name="placement" xsi:type="string">productCheck</argument>
-                </arguments>
-            </block>
+                   template="Bluebarry_Bluebarry::placement/product-check.phtml"/>
             <block class="Bluebarry\Bluebarry\Block\Placement" name="bluebarry.product.chat" after="bluebarry.product.check"
                    template="Bluebarry_Bluebarry::placement/product-chat.phtml">
                 <arguments>

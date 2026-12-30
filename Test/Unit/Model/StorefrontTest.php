@@ -223,6 +223,7 @@ class StorefrontTest extends TestCase
     {
         $storefront = $this->storefront();
         $this->answers = [$this->answer(null, self::TENANT, ['version' => 'p1', 'placements' => [
+            // From a bluebarry before each quiz set its own button: it has no switch now.
             'productCheck' => ['enabled' => true, 'buttonText' => '  Is this my size?  '],
             'productChat' => ['enabled' => true, 'somethingNewer' => 1],
             'productRecommendations' => ['enabled' => true, 'recommendationId' => strtoupper(self::PROFILE)],
@@ -233,16 +234,43 @@ class StorefrontTest extends TestCase
 
         $storefront->refresh($this->website(1));
 
-        $this->assertSame(['buttonText' => 'Is this my size?'], $storefront->placement(1, self::TENANT, 'productCheck'));
+        $this->assertNull($storefront->placement(1, self::TENANT, 'productCheck'));
         $this->assertSame([], $storefront->placement(1, self::TENANT, 'productChat'));
         $this->assertSame(['recommendationId' => self::PROFILE], $storefront->placement(1, self::TENANT, 'productRecommendations'));
         $this->assertNull($storefront->placement(1, self::TENANT, 'cartRecommendations'));
         $this->assertNull($storefront->placement(1, self::TENANT, 'somethingNewer'));
-        $this->assertSame(['productCheck', 'productChat', 'productRecommendations'], array_keys($this->flag[1]['placements']));
+        $this->assertSame(['productChat', 'productRecommendations'], array_keys($this->flag[1]['placements']));
         // A store view that reports to another company, and another website.
         $this->assertNull($storefront->placement(1, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'productChat'));
         $this->assertNull($storefront->placement(2, self::TENANT, 'productChat'));
         $this->assertSame(1, $this->purges);
+    }
+
+    public function testKeepsEachQuizsButton_OnlyWhatCanGoIntoAStylesheet_AndAChangePurgesThePages(): void
+    {
+        $quiz = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+        $storefront = $this->storefront();
+        $this->answers = [
+            $this->answer(null, self::TENANT, ['version' => 'b1', 'productCheckButtons' => [
+                strtoupper($quiz) => ['text' => '  Past dit bij mij?  ', 'backgroundColor' => '#0A7F3F', 'textColor' => 'red;}body{display:none', 'cornerRadius' => 99, 'fullWidth' => true],
+                'not-a-quiz' => ['text' => 'Nope'],
+            ]]),
+            $this->answer(null, self::TENANT, ['version' => 'b2', 'productCheckButtons' => [$quiz => ['text' => 'Past dit?']]]),
+        ];
+
+        $storefront->refresh($this->website(1));
+
+        $this->assertSame(['text' => 'Past dit bij mij?', 'backgroundColor' => '#0a7f3f', 'cornerRadius' => 40, 'fullWidth' => true],
+            $storefront->productCheckButton(1, self::TENANT, $quiz));
+        $this->assertSame([$quiz], array_keys($this->flag[1]['buttons']));
+        $this->assertSame([], $storefront->productCheckButton(1, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', $quiz));
+        $this->assertSame([], $storefront->productCheckButton(1, self::TENANT, 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'));
+        $purges = $this->purges;
+
+        $storefront->refresh($this->website(1));
+
+        $this->assertSame(['text' => 'Past dit?'], $storefront->productCheckButton(1, self::TENANT, $quiz));
+        $this->assertSame($purges + 1, $this->purges);
     }
 
     public function testARecommendationPlacementWithoutABlockIsNotKept(): void
